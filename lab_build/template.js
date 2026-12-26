@@ -70,17 +70,18 @@ function populateTemplate(template, components, content) {
   return res.serialize();
 }
 
-function buildPage(template_file, component_files, content_file) {
-  const main_template = fs.readFileSync(template_file, "utf-8");
+const RATING_DISPLAY = "https://virtual-labs.github.io/svc-rating/rating-display.js";
+
+function buildPage(template_file, component_files, content_file, assets) {
+  const main_template = Handlebars.compile(fs.readFileSync(template_file, "utf-8"))({ assets });
   const components = loadComponents(component_files);
   const contentPath = path.resolve(__dirname, "page-components", content_file);
-  let content = fs.readFileSync(contentPath, "utf-8");
-  let dom = new JSDOM(`${content}`);
-  dom.window.document.head.innerHTML += `<script type="module" src="https://virtual-labs.github.io/svc-rating/rating-display.js"></script>`;
-  fs.writeFileSync(contentPath, dom.serialize(), "utf-8");
-  content = fs.readFileSync(contentPath, "utf-8");
-  const res_html = populateTemplate(main_template, components, content);
-  return res_html;
+  const dom = new JSDOM(fs.readFileSync(contentPath, "utf-8"));
+  const { head } = dom.window.document;
+  if (!head.querySelector(`script[src="${RATING_DISPLAY}"]`)) {
+    head.insertAdjacentHTML("beforeend", `<script type="module" src="${RATING_DISPLAY}"></script>`);
+  }
+  return populateTemplate(main_template, components, dom.serialize());
 }
 
 function renderTemplate(fn, data) {
@@ -88,7 +89,7 @@ function renderTemplate(fn, data) {
   const template = fs.readFileSync(fn, "utf-8");
   const base = path.parse(fn).name;
 
-  html = Handlebars.compile(template)(data);
+  const html = Handlebars.compile(template)(data);
   const basePath = path.resolve(__dirname, "page-components", `${base}.html`);
   fs.writeFileSync(basePath, html, "utf-8");
 }

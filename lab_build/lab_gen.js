@@ -1,7 +1,6 @@
 const shell = require("shelljs");
 const path = require("path");
 const fs = require("fs");
-const glob = require("glob");
 const { nextVersion } = require("./tags.js");
 const { loadExperiments, expList } = require("./exp_utils");
 const { validateLabDescriptor } = require("../validation/validate_descriptor.js");
@@ -36,7 +35,10 @@ function generateLab(labpath, build_options) {
   const component_files = config.commonComponents;
 
   const handlebars_path = path.resolve(__dirname, "page-templates");
-  const fns = glob.sync(`${handlebars_path}/*.handlebars`);
+  const fns = fs
+    .readdirSync(handlebars_path)
+    .filter((fn) => fn.endsWith(".handlebars"))
+    .map((fn) => path.join(handlebars_path, fn));
   if (
     data.experiments === undefined &&
     data["experiment-sections"] !== undefined
@@ -60,7 +62,7 @@ function generateLab(labpath, build_options) {
         .forEach((fn) => renderTemplate(fn, data));
     }
   }
-  buildLabPages(config.pages, labpath, template_file, component_files);
+  buildLabPages(config.pages, labpath, template_file, component_files, build_options);
 }
 
 function moveToDeployDir(labpath) {
@@ -123,8 +125,7 @@ function validation(labpath) {
 function deployLab(labpath, release_type) {
   log.info(`Release: ${release_type}`);
   if (!fs.existsSync(labpath)) {
-    // console.error(chalk`{red Invalid Lab Path} '${labpath}'`);
-    log.error(`Invalid Lab Path '${labpath}'`);
+    throw new Error(`Invalid Lab Path '${labpath}'`);
   } else {
     // 3 : Stage the lab
     const lab_descriptor_path = path.resolve(labpath, "lab-descriptor.json");
@@ -140,7 +141,6 @@ function deployLab(labpath, release_type) {
     // Get next version number
     const newVersion = nextVersion(labpath, release_type);
     updateLabVersion(lab_descriptor_path, newVersion);
-    // updateRecord(ld, "SUCCESS");
     // 6 : Push lab to github repo
     log.info("Pushing lab to github");
     pushLab(labpath);
@@ -158,8 +158,7 @@ function buildLab(labpath, build_options) {
   // Generate lab
   // Check if labpath is valid
   if (!fs.existsSync(labpath)) {
-    // console.error(chalk`{red Invalid Lab Path} '${labpath}'`);
-    log.error(`Invalid Lab Path '${labpath}'`);
+    throw new Error(`Invalid Lab Path '${labpath}'`);
   } else {
     // 1 : Build all lab pages by rendering templates and loading components
     log.info("Generating lab pages");

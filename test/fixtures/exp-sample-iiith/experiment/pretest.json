@@ -1,0 +1,7 @@
+[
+  {
+    "question": "What is 1 + 1?",
+    "answers": { "a": "1", "b": "2" },
+    "correctAnswer": "b"
+  }
+]

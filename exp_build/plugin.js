@@ -4,7 +4,8 @@ const shell = require("shelljs");
 const { JSDOM } = require("jsdom");
 
 const Config = require("../config.js");
-const { PluginConfig, PluginScope } = require("../enums.js");
+const { BuildEnvs, PluginConfig, PluginScope } = require("../enums.js");
+const SharedAssets = require("../shared_assets.js");
 const log = require("../logger.js");
 
 function setCurr(component, targetPath, subTaskFlag = false) {
@@ -68,19 +69,30 @@ function finalPath(target_path ,pluginId, modules, options) {
   return final_paths;
 }
 
-function prepareRepo(repoInfo) {
-  log.debug(`Preparing repo ${repoInfo.id}`);
-  if (!fs.existsSync(repoInfo.id)) {
-    if (repoInfo.tag) {
-      shell.exec(`git clone --depth=1  ${repoInfo.repo} --branch ${repoInfo.tag}`, { silent: true });
+// needsRepo tells whether a build uses files from the plugin's repository. A page
+// plugin whose modules are all URLs does not.
+function needsRepo(plugin) {
+  if (!plugin.repo) {
+    return false;
+  }
+  const modules = [...(plugin.js_modules || []), ...(plugin.css_modules || [])];
+  return plugin.scope !== PluginScope.PAGE || modules.some((m) => !Config.isURL(m));
+}
+
+function prepareRepo(plugin) {
+  log.debug(`Preparing repo ${plugin.id}`);
+  const dir = path.resolve("plugins", plugin.id);
+  if (fs.existsSync(dir)) {
+    // A tag does not move, so only a clone of a branch needs an update.
+    if (!plugin.tag && fs.existsSync(path.join(dir, ".git"))) {
+      shell.exec("git pull", { silent: true, cwd: dir });
     }
-    else {
-      shell.exec(`git clone --depth=1 ${repoInfo.repo}`, { silent: true });
-    }
-  } else {
-    shell.cd(`${repoInfo.id}`);
-    shell.exec(`git pull`, { silent: true });
-    shell.cd("..");
+    return;
+  }
+  const branch = plugin.tag ? `--branch ${plugin.tag}` : "";
+  const result = shell.exec(`git clone --depth=1 ${branch} ${plugin.repo} "${dir}"`, { silent: true });
+  if (result.code !== 0) {
+    throw new Error(`Could not clone plugin ${plugin.id} from ${plugin.repo}: ${result.stderr}`);
   }
 }
 
@@ -92,20 +104,11 @@ class Plugin {
   }
 
   static loadAllPlugins(options) {
-    const pluginConfigFile = Plugin.getConfigFileName(options.env);
-    const pluginConfig = require(pluginConfigFile);
-    
-    if (!fs.existsSync("plugins")) {
-      shell.exec("mkdir plugins");
-    }
-    pluginConfig.map((plugin) => {
-      if(plugin.label == 'Code Assessment') {
-        return;
-      }
-      shell.cd("plugins");
-      prepareRepo(plugin);
-      shell.cd("..");
-    });
+    fs.mkdirSync("plugins", { recursive: true });
+    require(Plugin.getConfigFileName(options.env))
+      .filter((plugin) => plugin.label !== "Code Assessment")
+      .filter(needsRepo)
+      .forEach(prepareRepo);
   }
 
   static loadCodeAssessment(options) {
@@ -154,8 +157,8 @@ class Plugin {
               path.join(Config.build_path(exp_info.src), plugin.target)
             )
           ),
-          cssModule: path.join("plugins", plugin.id, cssModule),
-          jsModule: path.join("plugins", plugin.id, jsModule),
+          cssModule: path.posix.join("plugins", plugin.id, cssModule),
+          jsModule: path.posix.join("plugins", plugin.id, jsModule),
         };
 
         fs.writeFileSync(
@@ -171,14 +174,25 @@ class Plugin {
       }
     });
 
-    // shell.exec(
-    //   `rsync -av "${path.resolve("./plugins")}" "${Config.build_path(
-    //     exp_info.src
-    //   )}" --exclude=.git`
-    // );
-    // remove .git folder from all folders in plugins
-    shell.rm("-rf", path.resolve("./plugins", "**", ".git/"));
-    shell.cp("-r", path.resolve("./plugins"), Config.build_path(exp_info.src));
+    // Add the plugins that this build uses. Their git history and the packages
+    // that their commands install are not for the browser.
+    const leaveOut = [".git", "node_modules"];
+    pluginConfig.filter(needsRepo).forEach((plugin) => {
+      fs.cpSync(
+        path.resolve("plugins", plugin.id),
+        path.join(Config.build_path(exp_info.src), "plugins", plugin.id),
+        { recursive: true, filter: (file) => !leaveOut.includes(path.basename(file)) }
+      );
+    });
+
+    // The plugins' pages show the logo by its path in the build.
+    SharedAssets.keepLinkedFiles(
+      expScopePlugins
+        .map((plugin) => path.join(Config.build_path(exp_info.src), plugin.target))
+        .filter((file) => fs.existsSync(file)),
+      Config.build_path(exp_info.src),
+      path.join(Config.build_path(exp_info.src), "assets")
+    );
     return plugins;
   }
 
@@ -255,23 +269,16 @@ class Plugin {
     const postBuildScopePlugins = pluginConfig.filter(
       (p) => p.scope === PluginScope.POSTBUILD
     );
-    if (!fs.existsSync("plugins")) {
-      shell.exec("mkdir plugins");
-    }
-
     postBuildScopePlugins.forEach((plugin) => {
       try {
         log.debug(`Processing plugin ${plugin.id}`);
-        shell.cd("plugins");
-        shell.cd(`${plugin.id}`);
-        try {
-          shell.exec(`${plugin.command} ${exp_info.bp}`, { silent: true });
-        } catch (e) {
-          log.error(`Error while executing command ${plugin.command}`);
-          log.error(e);
+        const result = shell.exec(`${plugin.command} ${exp_info.bp}`, {
+          silent: true,
+          cwd: path.resolve("plugins", plugin.id),
+        });
+        if (result.code !== 0) {
+          log.error(`Error while executing command ${plugin.command}: ${result.stderr}`);
         }
-        shell.cd("..");
-        shell.cd("..");
         log.debug(`Plugin ${plugin.id} processed`);
       } catch (e) {
         log.error(`Error while processing plugin ${plugin.id}`);

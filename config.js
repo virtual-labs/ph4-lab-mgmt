@@ -127,6 +127,32 @@ function authWidgetUrl(options) {
   return base.replace(/\/+$/, "") + "/widget.js";
 }
 
+// Where pages load the shared assets from (docs/shared-assets.md): the store
+// ("cdn"), or a copy inside the build ("local").
+const AssetModes = {
+  CDN: "cdn",
+  LOCAL: "local"
+};
+
+const ASSETS_URL = "https://cdn.vlabs.ac.in/shared-assets";
+
+// assetsUrl returns the address of the store. VLAB_ASSETS_URL overrides it.
+function assetsUrl() {
+  return (process.env.VLAB_ASSETS_URL || ASSETS_URL).replace(/\/+$/, "");
+}
+
+// assetsMode returns the mode for a build: the --assets option if given, else
+// the store for production builds and a local copy for the others.
+function assetsMode(requested, env) {
+  if (!requested) {
+    return env === "production" ? AssetModes.CDN : AssetModes.LOCAL;
+  }
+  if (!Object.values(AssetModes).includes(requested)) {
+    throw new Error(`Invalid --assets value "${requested}": use cdn or local`);
+  }
+  return requested;
+}
+
 module.exports.Experiment = Experiment;
 module.exports.Lab = Lab;
 module.exports.build_path = build_path;
@@ -135,3 +161,6 @@ module.exports.isURL = isURL;
 module.exports.PROJECT_ROOT = PROJECT_ROOT;
 module.exports.VLAB_INFRA_CONFIG = VLAB_INFRA_CONFIG; 
 module.exports.authWidgetUrl = authWidgetUrl;
+module.exports.AssetModes = AssetModes;
+module.exports.assetsUrl = assetsUrl;
+module.exports.assetsMode = assetsMode;

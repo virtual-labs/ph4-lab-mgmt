@@ -117,9 +117,9 @@
     const myQuestions = {{{questions_str}}};
   </script>
   {{#if isJsonVersion2 }}
-    <script src="{{assets_path}}/assets/js/assessment_v2.js"></script>  
+    <script src="{{assets.assessmentV2}}"{{#if assets.origin}} crossorigin="anonymous"{{/if}}></script>
   {{else}}
-    <script src="{{assets_path}}/assets/js/assessment.js"></script>  
+    <script src="{{assets.assessment}}"{{#if assets.origin}} crossorigin="anonymous"{{/if}}></script>
   {{/if}}
   {{/if}}
 {{/if}}

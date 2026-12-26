@@ -1,13 +1,10 @@
 const path = require("path");
-const gs = require("../googlesheet.js");
 const fs = require("fs");
 const shell = require("shelljs");
-const prettier = require("prettier");
 const { buildPage } = require("./template.js");
-const moment = require("moment");
 const log = require("../logger.js");
-const Config = require("../config.js");
-const { BuildEnvs } = require("vlabs-buildexp/enums.js");
+const SharedAssets = require("../shared_assets.js");
+const { BuildEnvs } = require("../enums.js");
 
 shell.config.silent = true;
 
@@ -23,10 +20,6 @@ function generateLink(baseUrl, expName, env, index_fn = "") {
   return expUrl;
 }
 
-function labURL(host, name) {
-  return new URL(`https://${host}/${toDirName(name)}`);
-}
-
 function getLabDescriptor(lab_descriptor_path) {
   return require(lab_descriptor_path);
 }
@@ -40,13 +33,7 @@ function updateLabVersion(lab_descriptor_path, newVersion) {
   log.debug(`Updating lab version to ${newVersion}`);
   const lab_descriptor = getLabDescriptor(lab_descriptor_path);
   lab_descriptor.version = newVersion;
-  const updated_lab_descriptor = prettier.format(
-    JSON.stringify(lab_descriptor),
-    {
-      parser: "json",
-    }
-  );
-  fs.writeFileSync(lab_descriptor_path, updated_lab_descriptor, "utf-8");
+  fs.writeFileSync(lab_descriptor_path, `${JSON.stringify(lab_descriptor, null, 2)}\n`, "utf-8");
 }
 
 function stageLab(src, destPath) {
@@ -56,7 +43,7 @@ function stageLab(src, destPath) {
 }
 
 function pushLab(labpath) {
-  const commitMsg = `Lab generated at ${moment()}`;
+  const commitMsg = `Lab generated at ${new Date()}`;
   shell.cd(labpath);
   shell.exec(`git add license.org lab-descriptor.json`);
   shell.exec(`git commit -m "${commitMsg}"`);
@@ -72,32 +59,33 @@ function releaseLab(labpath, tag_name) {
   return tag_name;
 }
 
-function prepareStructure(labpath) {
+function prepareStructure(labpath, build_options) {
   log.debug(`Preparing lab structure`);
-  shell.cp("-r", path.resolve("license.org"), path.resolve(labpath));
-  shell.mkdir("-p", path.resolve(labpath, "build"));
-  shell.cp(
-    "-r",
-    path.resolve(Config.assets_path(), "*"),
-    path.resolve(labpath, "build")
-  );
+  const build_dir = path.resolve(labpath, "build");
+  const lab_assets = path.resolve(labpath, "assets");
+  fs.copyFileSync(path.resolve(__dirname, "license.org"), path.resolve(labpath, "license.org"));
+  fs.mkdirSync(build_dir, { recursive: true });
 
-  shell.cp(
-    "-r",
-    path.resolve(labpath, "assets", "*"),
-    path.resolve(labpath, "build")
-  );
+  SharedAssets.addToBuild(build_options, build_dir);
+  // The descriptor's text may show an image of assets/.
+  SharedAssets.keepLinkedFiles([path.resolve(labpath, "lab-descriptor.json")], labpath, build_dir);
+
+  // The lab's own files
+  if (fs.existsSync(lab_assets)) {
+    fs.cpSync(lab_assets, build_dir, { recursive: true });
+  }
 }
 
-function buildLabPages(pages, labpath, template_file, component_files) {
+function buildLabPages(pages, labpath, template_file, component_files, build_options) {
   log.debug(`Building lab pages`);
   shell.cd(labpath);
   shell.exec("git checkout master");
   shell.exec("git pull origin master");
   shell.cd(__dirname);
-  prepareStructure(labpath);
+  prepareStructure(labpath, build_options);
+  const assets = SharedAssets.pageLinks("lab", build_options, ".");
   pages.forEach((p) => {
-    const res_html = buildPage(template_file, component_files, p.src);
+    const res_html = buildPage(template_file, component_files, p.src, assets);
     fs.writeFileSync(`${labpath}/build/${p.target}`, res_html, "utf-8");
   });
 }
@@ -133,19 +121,6 @@ function processLabDescriptor(descriptor_path, build_options) {
       return lab_descriptor;
     }
   }
-}
-
-function updateRecord(lab_descriptor, exec_status) {
-  log.debug(`Updating record in Google Sheet`);
-  const rec = {
-    date: moment().format("DD MMMM YYYY"),
-    time: moment().format("hh:mm:ss"),
-    unit: "LAB",
-    url: labURL(lab_descriptor.baseUrl, lab_descriptor.lab),
-    version: lab_descriptor.version,
-    status: exec_status,
-  };
-  gs.appendExecutionResult(rec);
 }
 
 module.exports = {

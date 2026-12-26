@@ -10,25 +10,13 @@ const { PluginScope } = require("../enums.js");
 const log = require("../logger.js");
 
 
-function copyFileSync(src, dest, options = {}) {
-
-  try {
-    fs.copyFileSync(src, dest);
-  } catch (e) {
-    log.error(`Error while copying ${src} to ${dest}::${e}`);
-    return 1;
-  }
-  return 0;
-}
-
 function run(src, lab_data, build_options) {
   log.debug(`Running build process at ${src}`);
   // if the experiment repo does not contain experiment descriptor we will add the default descriptor.
   if (!shell.test("-f", Experiment.descriptorPath(src))) {
-    // shell.cp(
-    copyFileSync(
+    fs.copyFileSync(
       path.resolve(Config.PROJECT_ROOT, Config.Experiment.default_descriptor),
-      path.resolve(this.src, Experiment.descriptorPath(src))
+      Experiment.descriptorPath(src)
     );
   }
 
@@ -66,7 +54,7 @@ function run(src, lab_data, build_options) {
     build_options.services = services;
   }
 
-  exp.init(Handlebars);
+  exp.init(Handlebars, build_options);
   // Validation
   if (build_options.isValidate) {
     exp.validate(build_options);

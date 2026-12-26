@@ -1,10 +1,14 @@
-const marked = require("marked");
+const { marked } = require("marked");
+const { gfmHeadingId } = require("marked-gfm-heading-id");
 const katex = require("katex");
 const Config = require("../config.js");
 const path = require("path");
 const shell = require("shelljs");
 const args = require("minimist")(process.argv.slice(2));
 const log = require("../logger.js");
+
+// marked no longer adds ids to headings by itself, and content links to them.
+marked.use(gfmHeadingId());
 
 
 let src = ".";

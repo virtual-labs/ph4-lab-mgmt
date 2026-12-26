@@ -1,6 +1,5 @@
 const path = require("path");
 const fs = require("fs");
-const marked = require("marked");
 const Handlebars = require("handlebars");
 const shell = require("shelljs");
 

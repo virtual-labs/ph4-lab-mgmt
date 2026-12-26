@@ -1,13 +1,10 @@
 const Ajv = require('ajv');
 const addFormats = require("ajv-formats");
-const figures = require('figures');
-const chalk = require('chalk');
+const { default: chalk } = require('chalk');
 const path = require('path');
 
 function reportJSONError(error) {
-  const heading =
-    chalk`Error detected in {blue {italic lab-descriptor.json}}`;
-  console.log(chalk`${heading}`);
+  console.log(`Error detected in ${chalk.blue.italic("lab-descriptor.json")}`);
 
   if (error.keyword === 'additionalProperties') {
     const msg = `please remove: ${error.params.additionalProperty}`;
@@ -19,9 +16,9 @@ function reportJSONError(error) {
 }
 
 function logError(dataPath, textMsg) {
-  let delim = chalk` {yellow ${figures.pointerSmall}} `;
-  let msg = chalk`   {yellow ${textMsg}}`;
-  dp = dataPath && dataPath.replace(/\./g, delim);
+  const delim = ` ${chalk.yellow("\u203a")} `;
+  const msg = `   ${chalk.yellow(textMsg)}`;
+  const dp = dataPath && dataPath.replace(/\./g, delim);
   dp && console.log(`\n${dp}`);
   console.log(`${msg}\n`);
 }
@@ -34,7 +31,7 @@ function validateLabDescriptor(lab_descriptor_path) {
   const valid = validate(require(lab_descriptor_path));
 
   if (!valid) {
-    for (error of validate.errors) {
+    for (const error of validate.errors) {
       reportJSONError(error);
     }
     return false;
@@ -53,8 +50,11 @@ module.exports = {
 */
 if (require.main === module) {
   if (process.argv[2]) {
-    validateLabDescriptor(path.resolve(process.argv[2], "lab-descriptor.json"));
+    if (!validateLabDescriptor(path.resolve(process.argv[2], "lab-descriptor.json"))) {
+      process.exitCode = 1;
+    }
   } else {
     logError("", "Please provide the path of the Lab base directory");
+    process.exitCode = 1;
   }
 }

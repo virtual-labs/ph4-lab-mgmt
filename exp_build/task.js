@@ -1,14 +1,12 @@
 const path = require("path");
 const fs = require("fs");
 const { renderJSON, renderMarkdown } = require("./renderer.js");
-const process = require("process");
 const Handlebars = require("handlebars");
-const shell = require("shelljs");
+const { JSDOM } = require("jsdom");
 
 const Config = require("../config.js");
+const SharedAssets = require("../shared_assets.js");
 const { Unit } = require("./unit.js");
-
-const { convert } = require("html-to-text");
 
 const {
   UnitTypes,
@@ -18,10 +16,18 @@ const {
   validContentType,
   PluginScope,
 } = require("../enums.js");
-const { NONAME } = require("dns");
 const { Plugin } = require("./plugin.js");
 
 const log = require("../logger.js");
+
+// usesJquery tells whether a piece of page content runs code that needs jQuery.
+// Pages load it only then.
+function usesJquery(file, text) {
+  const code = file.endsWith(".js")
+    ? text
+    : (text.match(/<script[\s\S]*?<\/script>/gi) || []).join("\n");
+  return /\bjQuery\b|(^|[^\w$.])\$\s*[(.]/.test(code);
+}
 
 class Task extends Unit {
   constructor(
@@ -71,7 +77,7 @@ class Task extends Unit {
       unit_type: this.unit_type,
       isCurrentItem: false,
       lu: this.lu,
-      target: path.relative(path.dirname(host_path), this.targetPath()),
+      target: SharedAssets.toPosix(path.relative(path.dirname(host_path), this.targetPath())),
     };
   }
 
@@ -119,14 +125,16 @@ class Task extends Unit {
     );
   }
 
-  insertDynamicConfig(content, options) {
-    const rp = path.join(
-      path.relative(
-        path.dirname(this.sourcePath()),
-        Config.build_path(this.exp_path)
-      ),
-      "assets/js/iframeResize.js"
-    );
+  // buildRoot returns the relative path from a file to the top of the build.
+  buildRoot(file) {
+    return SharedAssets.toPosix(
+      path.relative(path.dirname(file), Config.build_path(this.exp_path))
+    ) || ".";
+  }
+
+  insertDynamicConfig(content, options, sourcePath) {
+    const assets = SharedAssets.pageLinks("experiment", options, this.buildRoot(sourcePath));
+    const cors = assets.origin ? ' crossorigin="anonymous"' : "";
 
     const expConfig = `<script id="vlabs-exp-config" type="application/json">
         {
@@ -139,7 +147,7 @@ class Task extends Unit {
 
     content = content.replace(
       "</body>",
-      `<script src="${rp}"></script>
+      () => `<script src="${assets.iframeResize}"${cors}></script>
         ${options.services ? expConfig : ''}
         </body>`
     );
@@ -162,7 +170,7 @@ class Task extends Unit {
       if (fs.existsSync(absolute_path)) {
         log.debug(`${absolute_path} is found successfully`);
         final_paths.push(
-          path.relative(path.dirname(this.targetPath()), absolute_path)
+          SharedAssets.toPosix(path.relative(path.dirname(this.targetPath()), absolute_path))
         );
       }
       else {
@@ -177,22 +185,16 @@ class Task extends Unit {
       path.join(Config.build_path(this.exp_path), this.basedir, "sw.js")
     );
     let task_folder = path.dirname(this.targetPath());
-    let final_service_worker = path.relative(task_folder, exp_service_worker);
+    let final_service_worker = SharedAssets.toPosix(path.relative(task_folder, exp_service_worker));
     return final_service_worker;
   }
 
   buildPage(exp_info, lab_data, options) {
-    let assets_path = path.relative(
-      path.dirname(this.targetPath()),
-      Config.build_path(this.exp_path)
-    );
-    assets_path = assets_path ? assets_path : ".";
+    const assets_path = this.buildRoot(this.targetPath());
 
     // exp_info.name is an html tag. To get the experiment name from it,
     //  we need to extract the text
-    const exp_info_name_text = convert(exp_info.name, {
-      selectors: [{ selector: "h1", options: { uppercase: false } }],
-    });
+    const exp_info_name_text = JSDOM.fragment(exp_info.name).textContent.trim();
     const page_plugins = Plugin.preProcessPageScopePlugins(options);
     const page_data = {
       production: options.env === BuildEnvs.PRODUCTION,
@@ -215,6 +217,7 @@ class Task extends Unit {
       isSimulation: false,
       isAssessment: false,
       assets_path: assets_path,
+      assets: SharedAssets.pageLinks("experiment", options, assets_path),
       js_modules: this.finalPath(this.js_modules),
       css_modules: this.finalPath(this.css_modules),
       lab_data: lab_data,
@@ -244,6 +247,8 @@ class Task extends Unit {
 
     // console.log(page_data.bugreport_context_info);
     page_data.content_type = this.content_type;
+    const isPageText = [ContentTypes.TEXT, ContentTypes.VIDEO].includes(this.content_type);
+    this.page_sources = isPageText ? [this.sourcePath()] : [];
     switch (this.content_type) {
       case ContentTypes.TEXT:
         const mdContent = fs.readFileSync(this.sourcePath()).toString();
@@ -268,7 +273,7 @@ class Task extends Unit {
           .readFileSync(path.resolve(this.sourcePath()))
           .toString();
 
-        content = this.insertDynamicConfig(content, options);
+        content = this.insertDynamicConfig(content, options, this.sourcePath());
         fs.writeFileSync(path.resolve(this.sourcePath()), content);
 
         // Inject dynamic config in additional sources
@@ -277,7 +282,7 @@ class Task extends Unit {
           .readFileSync(path.resolve(sourcePath))
           .toString();
 
-          content = this.insertDynamicConfig(content, options);
+          content = this.insertDynamicConfig(content, options, sourcePath);
           fs.writeFileSync(path.resolve(sourcePath), content);
         }
 
@@ -287,7 +292,7 @@ class Task extends Unit {
       case ContentTypes.ASSESMENT:
         page_data.isAssessment = true;
 
-        if (shell.test("-f", this.sourcePath())) {
+        if (fs.existsSync(this.sourcePath())) {
           let JSONdata = require(this.sourcePath());
           let version = JSONdata.version;
           JSONdata = renderJSON(JSON.stringify(JSONdata));
@@ -314,13 +319,12 @@ class Task extends Unit {
             `${path.basename(jsonpath, "json")}js`
           );
 
-          if (shell.test("-f", jspath)) {
-            page_data.quiz_src = path.basename(jspath);
-            page_data.isJsVersion = true;
-          } else {
-            log.error(`${jsonpath} is missing`);
-            process.exit(-1);
+          if (!fs.existsSync(jspath)) {
+            throw new Error(`${jsonpath} is missing`);
           }
+          page_data.quiz_src = path.basename(jspath);
+          page_data.isJsVersion = true;
+          this.page_sources.push(jspath);
         }
         break;
 
@@ -340,6 +344,8 @@ class Task extends Unit {
         break;
     }
 
+    page_data.needs_jquery = this.needsJquery();
+
     const page_template = fs.readFileSync(
       path.resolve(
         __dirname,
@@ -349,14 +355,25 @@ class Task extends Unit {
       )
     );
 
-    try {
-      fs.writeFileSync(
-        this.targetPath(),
-        Handlebars.compile(page_template.toString())(page_data)
-      );
-    } catch (e) {
-      log.error(e);
+    fs.writeFileSync(
+      this.targetPath(),
+      Handlebars.compile(page_template.toString())(page_data)
+    );
+  }
+
+  // needsJquery checks the page's own content, quiz and local modules. A
+  // simulation runs in its own frame and brings its own libraries.
+  needsJquery() {
+    const modules = this.js_modules
+      .filter((module) => !Config.isURL(module))
+      .map((module) => path.resolve(Config.build_path(this.exp_path), this.basedir, module));
+    const found = [...this.page_sources, ...modules]
+      .filter((file) => fs.existsSync(file))
+      .find((file) => usesJquery(file, fs.readFileSync(file, "utf8")));
+    if (found) {
+      log.warn(`${path.basename(found)} uses jQuery, so ${this.target} loads it`);
     }
+    return Boolean(found);
   }
 
   build(exp_info, lab_data, options) {

@@ -15,6 +15,8 @@ Modes:
   deploy               Deploy the experiment locally
   buildLab             Build the lab
   deployLab            Deploy the lab locally
+  exportAssets         Write the shared assets to a folder, to publish them
+  checkAssets          Check that the shared assets are published
 
 
 Common Options:
@@ -32,6 +34,8 @@ Options:
   --disablePlugin      disable the plugins
   --deploy             deploy the experiment locally
   --env                environment to build the experiment
+  --assets             cdn: link to the shared assets (default for production)
+                       local: put a copy in the build (default otherwise)
 
 
 Mode: Validate
@@ -39,6 +43,7 @@ Usage: validate [options]
 Options:
   --validateEslint     validate the code using eslint
   --validateExpDesc    validate the experiment description and assessment files
+  --strict             exit with an error if a file is invalid
 
 
 Mode: clean

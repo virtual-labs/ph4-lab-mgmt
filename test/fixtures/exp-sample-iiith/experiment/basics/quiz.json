@@ -1,0 +1,12 @@
+{
+  "version": 2.0,
+  "questions": [
+    {
+      "question": "What is 2 + 2?",
+      "answers": { "a": "3", "b": "4" },
+      "explanations": { "a": "One less.", "b": "Correct." },
+      "correctAnswer": "b",
+      "difficulty": "beginner"
+    }
+  ]
+}

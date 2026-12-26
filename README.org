@@ -36,10 +36,9 @@
 
 * Requirements
   
-  1. *node 12.12.x*
+  1. *node 24* (22.22.2 or later and 26 also work)
      - Download link: [[https://nodejs.org/en/download/][node]]
      - recommended to install via [[https://github.com/nvm-sh/nvm][nvm]]
-  2. *npm 6.11.x*
 
 
 * Setup
@@ -149,6 +148,7 @@ experiment repository location.
 | [[file:docs/exp-build-process.md][Experiment Build Process]] | Document describing the experiment build process.                         |
 | [[file:docs/analytics.org][Analytics]]                | Lab and Experiment Analytics details.                                     |
 | [[file:docs/auth.md][Sign-in]]                  | Virtual Labs sign-in on lab and experiment pages.                         |
+| [[file:docs/shared-assets.md][Shared assets]]            | The CSS, scripts and fonts that all labs load from cdn.vlabs.ac.in.       |
 | [[docs/units.org][Units]]                    | Defines all types of  units in an experiment                              |
 | [[docs/plugins.org][Proposed Plugins]]         | Proposal for moving towards a plugin based architecture.                  |
 |--------------------------+---------------------------------------------------------------------------|

@@ -19,7 +19,9 @@ const log = new winston.createLogger({
         new winston.transports.File({ filename: path.resolve(PROJECT_ROOT,"build-error.log"), level: "error", handleExceptions: true }),
         new winston.transports.File({ filename: path.resolve(PROJECT_ROOT,"build-combined.log"), handleExceptions: true })
     ],
-    exitOnError: false
+    // A crash must end the process with a failing exit code. Otherwise a deploy
+    // carries on with whatever was built before it.
+    exitOnError: true
 });
 
 log.stream = {

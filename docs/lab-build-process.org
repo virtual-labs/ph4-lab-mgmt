@@ -123,11 +123,6 @@ This document describes the lab build process.
     - Minor :: X stays the same.  Y is incremented and Z becomes 0.
     - Patch :: X and Y remain the same.  Z is incremented.
 
-* Reporting
-
-   The timestamp, verion number and status (success or failure) of the
-   run is updated to a [[https://docs.google.com/spreadsheets/d/1Z-acT5GKrna_JyHanxq3mXKocRPUb1KPL8vY7mKa5KA/edit#gid=0][google sheet]].
-
 * Descriptor Validation
 
   The lab descriptor is validated using a [[file:~/iiith/vlead/Phase-3-Lab-Template/labDescSchema.json][schema]].  If anything is

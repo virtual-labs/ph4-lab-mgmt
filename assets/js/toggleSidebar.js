@@ -3,8 +3,7 @@ const myModal = new bootstrap.Modal(document.getElementById("popupMenu"));
 const breakpointLg = 992;
 
 function toggle() {
-  const w = $(this).width();
-  if (w < breakpointLg) {
+  if (document.documentElement.clientWidth < breakpointLg) {
     myModal.toggle();
   } else {
     if (sidebar.classList.contains("vlabs-hidden")) {

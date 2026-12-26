@@ -1,12 +1,21 @@
 #!/usr/bin/env node
+// Older versions of Node cannot load some of the packages.
+if (!process.features.require_module) {
+  console.error(`This tool needs Node ${require("./package.json").engines.node}, not ${process.version}`);
+  process.exit(1);
+}
+
 const fs = require("fs");
-const shell = require("shelljs");
-const { BuildEnvs, validBuildEnv, ContentTypes, DeveloperInstitutes } = require("./enums.js");
+const { spawn } = require("child_process");
+const { BuildEnvs, validBuildEnv, DeveloperInstitutes } = require("./enums.js");
 const { run } = require("./exp_build/exp_gen.js");
 const minimist = require("minimist");
 const Config = require("./config.js");
 const path = require("path");
 const log = require("./logger");
+const SharedAssets = require("./shared_assets.js");
+const { lint } = require("./exp_build/lint.js");
+const { validateAssessments, validateDescriptor } = require("./exp_build/validator.js");
 const { buildLab, deployLab, validation } = require("./lab_build/lab_gen.js");
 // Build/run
 // Flags = clean build, with plugin, without plugin, validation on off, also deploy locally
@@ -20,6 +29,8 @@ function helper() {
   console.log("  deploy               Deploy the experiment locally");
   console.log("  buildLab             Build the lab");
   console.log("  deployLab            Deploy the lab locally");
+  console.log("  exportAssets         Write the shared assets to a folder, to publish them");
+  console.log("  checkAssets          Check that the shared assets are published");
   console.log("\n");
   console.log("Common Options:");
   console.log("  --src       path to the experiment, default is parent directory");
@@ -37,12 +48,15 @@ function helper() {
   console.log("  --disableAuth        leave out the Virtual Labs sign-in widget (docs/auth.md)");
   console.log("  --deploy             deploy the experiment locally");
   console.log("  --env                environment to build the experiment");
+  console.log("  --assets             cdn: link to the shared assets (default for production)");
+  console.log("                       local: put a copy in the build (default otherwise)");
   console.log("\n");
   console.log("Mode: Validate");
   console.log("Usage: validate [options]");
   console.log("Options:");
   console.log("  --validateEslint     validate the code using eslint");
   console.log("  --validateExpDesc    validate the experiment description and assessment files");
+  console.log("  --strict             exit with an error if a file is invalid");
   console.log("\n");
   console.log("Mode: clean");
   console.log("Usage: clean");
@@ -57,6 +71,11 @@ function helper() {
   console.log("  --deploy    deploy the lab locally");
   console.log("  --release   release type of the lab, default is minor");
   console.log("\n");
+  console.log("Mode: exportAssets");
+  console.log("Usage: exportAssets [options]");
+  console.log("Options:");
+  console.log("  --dest      folder to write to, default is dist/shared-assets");
+  console.log("\n");
   console.log("Mode: deployLab");
   console.log("Usage: deployLab [options]");
   console.log("Options:");
@@ -65,22 +84,6 @@ function helper() {
   console.log("\n");
 }
 
-
-function getAssessmentPath(src, units) {
-  let assessmentPath = [];
-  units.forEach((unit) => {
-    if (unit["unit-type"] === "lu") {
-      const nextSrc = path.resolve(src, unit.basedir);
-      let paths = getAssessmentPath(nextSrc, unit.units);
-      assessmentPath.push(...paths);
-    }
-    if (unit["content-type"] === ContentTypes.ASSESMENT || unit["content-type"] === ContentTypes.ASSESSMENT) {
-      const quiz = path.resolve(src, unit.source);
-      assessmentPath.push(quiz);
-    }
-  });
-  return assessmentPath;
-}
 
 function build(
   isClean,
@@ -164,67 +167,29 @@ function build(
 // Validate
 // 1.eslint
 // 2. exp desc
+// Returns false if the descriptor or an assessment file is invalid. ESLint's
+// findings are only warnings.
 function validate(isESLINT, isExpDesc, src) {
-  const ep = path.resolve(src, Config.Experiment.exp_dir);
-  const descriptorPath = path.resolve(src, Config.Experiment.descriptor_name);
+  let isValid = true;
   if (isESLINT) {
-    try {
-      log.debug("Validating with eslint");
-      shell.exec(`npx eslint -c ${__dirname}/exp_build/.eslintrc.js ${ep}`, { silent: false });
-    } catch (e) {
-      log.error("Error validating with eslint", e);
-    }
+    log.debug("Validating with eslint");
+    lint(path.resolve(src, Config.Experiment.exp_dir));
   }
   if (isExpDesc) {
-    try {
-      log.debug("Validating experiment descriptor");
-      shell.exec(
-        `node ${__dirname}/validation/validate.js -f ${descriptorPath}`, { silent: false }
-      );
-    } catch (e) {
-      log.error("Error validating experiment descriptor", e);
-    }
-    // read from descriptorPath
-    // loop through the units and validate the content
-    try {
-      log.debug("Validating Assessment files");
-      const descriptor = require(descriptorPath);
-      const assessmentPath = getAssessmentPath(ep, descriptor.units);
-      assessmentPath.forEach((file) => {
-        if (fs.existsSync(file)) {
-          // trim ep from file
-          const fileName = file.replace(ep, "");
-          shell.exec(
-            `echo =${fileName}`, { silent: false }
-          );
-          shell.exec(
-            `node ${__dirname}/validation/validate.js -f ${file} -c assessment`, { silent: false }
-          );
-        } else {
-          log.error(`Assessment file ${path} does not exist`);
-        }
-      });
-    } catch (e) {
-      log.error("Error validating Assessment files", e);
-    }
+    log.debug("Validating experiment descriptor");
+    isValid = validateDescriptor(src);
+    log.debug("Validating Assessment files");
+    isValid = validateAssessments(src) && isValid;
   }
+  return isValid;
 }
 
 // Clean
 function clean(src) {
   // Check if build exists
-  try {
-    const bp = path.resolve(src, Config.Experiment.build_dir);
-    if (fs.existsSync(bp)) {
-      fs.rmSync(bp, { recursive: true });
-    }
-    if (fs.existsSync("./plugins")) {
-      fs.rmSync("./plugins", { recursive: true });
-    }
-    log.debug("Cleaned build folder");
-  } catch (e) {
-    log.error("Error cleaning build folder", e);
-  }
+  fs.rmSync(path.resolve(src, Config.Experiment.build_dir), { recursive: true, force: true });
+  fs.rmSync("./plugins", { recursive: true, force: true });
+  log.debug("Cleaned build folder");
 }
 
 // Deploy Locally
@@ -232,19 +197,13 @@ function deployLocal(src) {
   // Check if build exists
   const bp = path.resolve(src, Config.Experiment.build_dir);
   if (fs.existsSync(bp)) {
-    // Deploy
-    try {
-      log.debug("Deploying locally");
-      const child = shell.exec(`npx http-server -p 0 -c-1 --no-dotfiles ${bp} -o /index.html`, { async: true });
-      child.stdout.on('data', function(data) {
-        console.log(data);
-      });
-    } catch (e) {
-      log.error("Error deploying locally", e);
-    }
+    log.debug("Deploying locally");
+    const server = require.resolve("http-server/bin/http-server");
+    spawn(process.execPath, [server, bp, "-p", "0", "-c-1", "--no-dotfiles", "-o", "/index.html"], {
+      stdio: "inherit",
+    });
   } else {
-    // Throw error
-    log.error("Build does not exist, build first");
+    throw new Error("Build does not exist, build first");
   }
 }
 
@@ -257,7 +216,47 @@ function readEnvVars() {
   return vlabsEnv;
 }
 
-function main() {
+// buildOptions reads the options that lab and experiment builds share.
+function buildOptions(args) {
+  // for backwards compatibility if the env is not given assume it to
+  // be testing.
+  const env = args.env ? validBuildEnv(args.env) : BuildEnvs.TESTING;
+  return {
+    env,
+    vlabsEnv: readEnvVars(),
+    vlabsInfraConfig: Config.VLAB_INFRA_CONFIG[env],
+    assets: Config.assetsMode(args.assets, env),
+    addAnalytics: !args.disableAnalytics,
+    addAuth: !args.disableAuth,
+    plugins: !args.disablePlugin,
+  };
+}
+
+// buildAndDeployLab builds a lab, and deploys it if release is given.
+async function buildAndDeployLab(src, build_options, release) {
+  const labpath = path.resolve(src);
+  if (!validation(labpath)) {
+    throw new Error("The lab descriptor is invalid");
+  }
+  await SharedAssets.requirePublished(build_options);
+  buildLab(labpath, build_options);
+  log.info("BuildLab Complete");
+  if (release) {
+    deployBuiltLab(labpath, release);
+  }
+}
+
+function deployBuiltLab(src, release) {
+  const labpath = path.resolve(src);
+  if (!validation(labpath)) {
+    throw new Error("The lab descriptor is invalid");
+  }
+  log.info("Calling deploy Lab");
+  deployLab(labpath, release);
+  log.info("Deploy Lab Complete");
+}
+
+async function main() {
   const args = minimist(process.argv.slice(2));
 
   // check for help flag
@@ -266,55 +265,30 @@ function main() {
     return;
   }
 
+  let isDebug = args.debug || false;
+  if (isDebug) {
+    log.addDebug();
+    log.info("Debug mode enabled");
+  } else {
+    log.addInfo();
+  }
 
   let isClean = args.clean || false;
   let isESLINT = args.validateEslint || false;
-  let isExpDesc = args.validateExpdesc || false;
+  let isExpDesc = args.validateExpDesc || args.validateExpdesc || false;
   let isDeploy = args.deploy || false;
   let isPlugin = args.disablePlugin ? false : true;
-  let isESLINTValidate = args.validateEslint || false;
-  let isExpDescValidate = args.validateExpdesc || false;
-  let isDebug = args.debug || false;
-  let addAnalytics = args.disableAnalytics ? false : true;
-  let addAuth = args.disableAuth ? false : true;
-  // for backwards compatibility if the env is not given assume it to
-  // be testing.
-  const build_options = {};
-
-  build_options.vlabsEnv = readEnvVars();
-
-  if (args.env) {
-    build_options.env = validBuildEnv(args.env);
-  } else {
-    build_options.env = BuildEnvs.TESTING;
-  }
-
-  build_options.vlabsInfraConfig = Config.VLAB_INFRA_CONFIG[build_options.env];
+  const build_options = buildOptions(args);
 
   build_options.isValidate = isESLINT || isExpDesc;
   build_options.isESLINT = isESLINT;
   build_options.isExpDesc = isExpDesc;
-  build_options.addAnalytics = addAnalytics;
-  build_options.addAuth = addAuth;
-
-  if (isPlugin) {
-    build_options.plugins = true;
-  } else {
-    build_options.plugins = false;
-  }
 
   // if the path is not provided assume "../" for backward
   // compatability.
   let src = ".";
   if (args.src) {
     src = args.src;
-  }
-
-  if (isDebug) {
-    log.addDebug();
-    log.info("Debug mode enabled");
-  } else {
-    log.addInfo();
   }
 
   let option = "";
@@ -324,11 +298,11 @@ function main() {
     log.error("Invalid Arguments");
     console.log("Invalid Arguments");
     helper();
+    process.exitCode = 1;
     return;
   }
 
   let release = args.release || "minor";
-  let labpath = "";
 
   switch (option) {
     case "build":
@@ -343,6 +317,7 @@ function main() {
       log.info(`isExpDesc: ${isExpDesc}`);
       log.info(`isDeploy: ${isDeploy}`);
       log.info(`isPlugin: ${isPlugin}`);
+      await SharedAssets.requirePublished(build_options);
       build(
         isClean,
         isESLINT,
@@ -356,12 +331,12 @@ function main() {
       break;
 
     case "validate":
-      // let isESLINTValidate = args.eslint || false;
-      // let isExpDescValidate = args.expdesc || false;
       log.info("Calling validate with options: ");
-      log.info(`isESLINT: ${isESLINTValidate}`);
-      log.info(`isExpDesc: ${isExpDescValidate}`);
-      validate(isESLINTValidate, isExpDescValidate, src);
+      log.info(`isESLINT: ${isESLINT}`);
+      log.info(`isExpDesc: ${isExpDesc}`);
+      if (!validate(isESLINT, isExpDesc, src) && args.strict) {
+        process.exitCode = 1;
+      }
       break;
 
     case "clean":
@@ -377,40 +352,44 @@ function main() {
 
     case "buildLab":
       log.info("Calling buildLab");
-      labpath = path.resolve(src);
-      if (validation(labpath)) {
-        buildLab(labpath, build_options);
-        log.info("BuildLab Complete");
-        if (args.deploy) {
-          log.info("Calling deploy Lab");
-
-          deployLab(labpath, release);
-          log.info("Deploy Lab Complete");
-        }
-      }
+      await buildAndDeployLab(src, build_options, args.deploy ? release : null);
       break;
 
     case "deployLab":
-      log.info("Calling deploy Lab");
-      labpath = path.resolve(src);
-      if (validation(labpath)) {
-        deployLab(src, release);
-        log.info("Deploy Lab Complete");
-        break;
-      }
+      deployBuiltLab(src, release);
+      break;
+
+    case "exportAssets": {
+      const dest = path.resolve(args.dest || "dist/shared-assets");
+      const count = SharedAssets.exportStore(dest);
+      log.info(`Wrote ${count} shared assets to ${dest}`);
+      break;
+    }
+
+    case "checkAssets":
+      await SharedAssets.requirePublished({ assets: Config.AssetModes.CDN });
+      log.info(`All shared assets are available at ${Config.assetsUrl()}`);
+      break;
 
     default:
       log.error("Invalid Arguments");
       console.log("Invalid Arguments");
       helper();
+      process.exitCode = 1;
       break;
   }
 }
 
 
+// fail reports an error and makes the process exit with a failing code.
+function fail(error) {
+  log.error(error.stack || String(error));
+  process.exitCode = 1;
+}
+
 // call main function if this file is run directly
 if (require.main === module) {
-  main();
+  main().catch(fail);
 }
 
 // Build - validate
@@ -432,7 +411,11 @@ if (require.main === module) {
 
 module.exports = {
   build,
-  validate,
+  buildAndDeployLab,
+  buildOptions,
   clean,
-  deployLocal
+  deployBuiltLab,
+  deployLocal,
+  fail,
+  validate
 };

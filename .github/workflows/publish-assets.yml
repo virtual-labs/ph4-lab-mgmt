@@ -1,0 +1,49 @@
+# Publishes the assets that every lab and experiment page shares to
+# https://cdn.vlabs.ac.in/shared-assets (docs/shared-assets.md). Run it before the
+# first lab deploy that uses a new version of the assets.
+name: Publish shared assets
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [master]
+    paths:
+      - "assets/**"
+      - "package-lock.json"
+      - "shared_assets.js"
+
+concurrency: publish-shared-assets
+
+permissions:
+  contents: read
+
+env:
+  # Other projects use this bucket too, so everything stays in one folder.
+  ASSETS_TARGET: s3://cdn.vlabs.ac.in/shared-assets
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: npm ci
+      - run: npm run export-assets
+
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          aws-access-key-id: ${{ secrets.AWS_PROD_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_PROD_SECRET_ACCESS_KEY }}
+          aws-region: ap-south-1
+
+      # Never add --delete: labs that are already deployed link to older versions.
+      - name: Upload
+        run: |
+          aws s3 sync dist/shared-assets "$ASSETS_TARGET" \
+            --size-only \
+            --cache-control "public, max-age=31536000, immutable"
+
+      - name: Check that every file is available
+        run: npm run check-assets

@@ -25,12 +25,8 @@ The widget fills the slot:
   offers *Complete your registration*.
 - **Shared session:** users sign in once for every lab and experiment. The
   session cookie belongs to `vlabs.ac.in`.
-- **Referral links:** any page opened with `?ref=CODE` remembers the code for
-  30 days, across labs. The code fills in the referral code on the
-  registration form.
 
-Simulation pages have no header, but they still load the widget, which
-keeps referral codes working there.
+Simulation pages have no header, so the widget has nothing to draw there.
 
 Other scripts on a page can use `window.VlabsAuth`, for example
 `VlabsAuth.session()` for the signed-in user. The auth service's README
@@ -67,8 +63,8 @@ on their profile page after signing in instead of coming back.
 1. **Run the auth service.** Follow its README (`docker compose up -d`, then
    `go run ./cmd/vlabs-auth`). It serves `http://localhost:8080`, and its
    development config allows pages from `http://localhost:5500`.
-2. **Build a lab with local links to its experiments.** Use Node 18–22; the
-   build fails on Node 25 and later.
+2. **Build a lab with local links to its experiments.** Use Node 22, 24
+   or 26.
 
    ```sh
    node main.js buildLab --env=local --disablePlugin --src=../lab-5g-core-dei

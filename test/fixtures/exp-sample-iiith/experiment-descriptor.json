@@ -1,0 +1,52 @@
+{
+  "unit-type": "lu",
+  "label": "Sample",
+  "basedir": ".",
+  "LaTeXinMD": true,
+  "units": [
+    { "unit-type": "aim" },
+    {
+      "unit-type": "task",
+      "label": "Theory",
+      "content-type": "text",
+      "source": "theory.md",
+      "target": "theory.html"
+    },
+    {
+      "unit-type": "task",
+      "label": "Pretest",
+      "content-type": "assesment",
+      "source": "pretest.json",
+      "target": "pretest.html"
+    },
+    {
+      "unit-type": "lu",
+      "label": "Basics",
+      "basedir": "basics",
+      "units": [
+        { "unit-type": "aim" },
+        {
+          "unit-type": "task",
+          "label": "Demo",
+          "content-type": "simulation",
+          "source": "simulation/demo.html",
+          "target": "demo.html"
+        },
+        {
+          "unit-type": "task",
+          "label": "Quiz",
+          "content-type": "assessment",
+          "source": "quiz.json",
+          "target": "quiz.html"
+        }
+      ]
+    },
+    {
+      "unit-type": "task",
+      "label": "Simulation",
+      "content-type": "simulation",
+      "source": "simulation/index.html",
+      "target": "simulation.html"
+    }
+  ]
+}

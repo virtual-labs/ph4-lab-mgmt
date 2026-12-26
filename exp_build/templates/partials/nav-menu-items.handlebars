@@ -19,8 +19,7 @@
             {{/if }}
         </div>
         <div id="t-{{this.id}}"
-            {{#if isCurrentLU }} class="show" {{/if}}
-            {{#unless isCurrentLU }} class="collapse" {{/unless}}
+            class="collapse{{#if isCurrentLU }} show{{/if}}"
             >
             <div class="px-3 d-flex flex-column tasks align-items-center align-items-lg-start">
             {{#each this.units}}

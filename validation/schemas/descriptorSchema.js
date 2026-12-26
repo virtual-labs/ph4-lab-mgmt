@@ -40,6 +40,12 @@ module.exports = {
       label: {
         type: "string",
       },
+      LaTeXinMD: {
+        type: ["boolean", "string"],
+      },
+      "code-assessment": {
+        type: "object",
+      },
       "service-worker": {
         type: "string",
       },

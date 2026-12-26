@@ -118,7 +118,9 @@ const validateArguments = () => {
       if (argv.debug) {
         console.log(e);
       }
-      return -1;
+      // exp_build/validator.js tells an invalid file from a crash by this code.
+      process.exitCode = 2;
+      return;
     }
   }
 };

@@ -47,9 +47,6 @@ const config = [
       "config.js",
       "https://apis.google.com/js/api.js",
     ],
-    css_modules: [
-      "https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.2.1/css/all.min.css",
-    ],
     attributes: {
       spreadsheetID: "1x12nhpp0QvnsA6x-O1sV4IA9SAbfVsq_wiexWkutOmU",
       sheetName: "Experiment-Database",

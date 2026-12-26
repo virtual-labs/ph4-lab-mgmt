@@ -1,10 +1,25 @@
 #!/usr/bin/env node
 const minimist = require("minimist");
-const { build, validate, clean, deployLocal } = require("./main.js");
-const {buildLab, deployLab,validation} = require("./lab_build/lab_gen.js");
-const { BuildEnvs, validBuildEnv } = require("./enums.js");
+const {
+    build,
+    buildAndDeployLab,
+    buildOptions,
+    clean,
+    deployBuiltLab,
+    deployLocal,
+    fail,
+    validate
+} = require("./main.js");
+const SharedAssets = require("./shared_assets.js");
 const log = require("./logger");
-const path = require("path");
+
+// What each build command does: clean first, validate, deploy locally, use plugins
+const BUILDS = {
+    "build-exp": { isValidate: true, isPlugin: true },
+    "clean-build-exp": { isClean: true, isValidate: true, isPlugin: true },
+    "build-exp-deploy": { isValidate: true, isPlugin: true, isDeploy: true },
+    "build-exp-noplugin": { isClean: true },
+};
 
 function help(){
     console.log("Usage: npx @virtual-labs/buildexp [command]");
@@ -23,171 +38,48 @@ function help(){
     console.log("  help                 Display help for command");
 }
 
-function main() {
-    // console.log("Vlabs Build Exp");
+async function buildExperiment(command, src, build_options) {
+    const { isClean = false, isValidate = false, isDeploy = false, isPlugin = false } = BUILDS[command];
+    log.info("Calling build with options: ");
+    log.info(`isClean: ${isClean}`);
+    log.info(`isESLINT: ${isValidate}`);
+    log.info(`isExpDesc: ${isValidate}`);
+    log.info(`isDeploy: ${isDeploy}`);
+    log.info(`isPlugin: ${isPlugin}`);
+    await SharedAssets.requirePublished(build_options);
+    build(isClean, isValidate, isValidate, isDeploy, isPlugin, src, build_options);
+    log.info("Build Complete");
+}
+
+async function main() {
     const args = minimist(process.argv.slice(2));
 
-    // for backwards compatibility if the env is not given assume it to
-    // be testing.
-    const build_options = {};
-    if (args.env) {
-        build_options.env = validBuildEnv(args.env);
-    } else {
-        build_options.env = BuildEnvs.TESTING;
-    }
-
-    // if the path is not provided assume "." for backward
-    // compatability.
-    let src = ".";
-    if (args.src) {
-        src = args.src;
-    }
-
-    let isDebug = args.debug || false;
-    if (isDebug) {
+    if (args.debug) {
         log.addDebug();
         log.info("Debug mode enabled");
     } else {
         log.addInfo();
     }
 
-    let option = "";
-    if (args._.length === 1) {
-        option = args._[0];
-    } else {
-        log.error("Invalid Arguments");
-        console.log("Invalid Arguments");
-        help();
+    const build_options = buildOptions(args);
+
+    // if the path is not provided assume "." for backward
+    // compatability.
+    const src = args.src || ".";
+    const release = args.release || "minor";
+
+    const command = args._.length === 1 ? args._[0] : "";
+    if (BUILDS[command]) {
+        await buildExperiment(command, src, build_options);
         return;
     }
 
-    let release = args.release || "minor";
-    let labpath = "";
-
-    // options
-    let isClean = false;
-    let isESLINT = false;
-    let isExpDesc = false;
-    let isDeploy = false;
-    let isPlugin = false;
-
-    switch (option) {
-        case "build-exp":
-            isESLINT = true;
-            isExpDesc = true;
-            isPlugin = true;
-            log.info("Calling build with options: ");
-            log.info(`isClean: ${isClean}`);
-            log.info(`isESLINT: ${isESLINT}`);
-            log.info(`isExpDesc: ${isExpDesc}`);
-            log.info(`isDeploy: ${isDeploy}`);
-            log.info(`isPlugin: ${isPlugin}`);
-            build(
-                isClean,
-                isESLINT,
-                isExpDesc,
-                isDeploy,
-                isPlugin,
-                src,
-                build_options
-            );
-            log.info("Build Complete");
-            break;
-
-        case "clean-build-exp":
-            isClean = true;
-            isESLINT = true;
-            isExpDesc = true;
-            isPlugin = true;
-            log.info("Calling build with options: ");
-            log.info(`isClean: ${isClean}`);
-            log.info(`isESLINT: ${isESLINT}`);
-            log.info(`isExpDesc: ${isExpDesc}`);
-            log.info(`isDeploy: ${isDeploy}`);
-            log.info(`isPlugin: ${isPlugin}`);
-            build(
-                isClean,
-                isESLINT,
-                isExpDesc,
-                isDeploy,
-                isPlugin,
-                src,
-                build_options
-            );
-            log.info("Build Complete");
-            break;
-
-        case "build-exp-deploy":
-            isESLINT = true;
-            isExpDesc = true;
-            isPlugin = true;
-            isDeploy = true;
-            log.info("Calling build with options: ");
-            log.info(`isClean: ${isClean}`);
-            log.info(`isESLINT: ${isESLINT}`);
-            log.info(`isExpDesc: ${isExpDesc}`);
-            log.info(`isDeploy: ${isDeploy}`);
-            log.info(`isPlugin: ${isPlugin}`);
-            build(
-                isClean,
-                isESLINT,
-                isExpDesc,
-                isDeploy,
-                isPlugin,
-                src,
-                build_options
-            );
-            log.info("Build Complete");
-            break;
-
-        case "build-exp-noplugin":
-            isClean = true;
-            log.info("Calling build with options: ");
-            log.info(`isClean: ${isClean}`);
-            log.info(`isESLINT: ${isESLINT}`);
-            log.info(`isExpDesc: ${isExpDesc}`);
-            log.info(`isDeploy: ${isDeploy}`);
-            log.info(`isPlugin: ${isPlugin}`);
-            build(
-                isClean,
-                isESLINT,
-                isExpDesc,
-                isDeploy,
-                isPlugin,
-                src,
-                build_options
-            );
-            log.info("Build Complete");
-            break;
-        
-        case "build-exp-noplugin":
-            isClean = true;
-            isPlugin = true;
-            log.info("Calling build with options: ");
-            log.info(`isClean: ${isClean}`);
-            log.info(`isESLINT: ${isESLINT}`);
-            log.info(`isExpDesc: ${isExpDesc}`);
-            log.info(`isDeploy: ${isDeploy}`);
-            log.info(`isPlugin: ${isPlugin}`);
-            build(
-                isClean,
-                isESLINT,
-                isExpDesc,
-                isDeploy,
-                isPlugin,
-                src,
-                build_options
-            );
-            log.info("Build Complete");
-            break;
-
+    switch (command) {
         case "validate":
-            let isESLINTValidate = true;
-            let isExpDescValidate = true;
-            log.info("Calling validate with options: ");
-            log.info(`isESLINT: ${isESLINTValidate}`);
-            log.info(`isExpDesc: ${isExpDescValidate}`);
-            validate(isESLINTValidate, isExpDescValidate, src);
+            log.info("Calling validate");
+            if (!validate(true, true, src) && args.strict) {
+                process.exitCode = 1;
+            }
             break;
 
         case "clean":
@@ -203,52 +95,29 @@ function main() {
 
         case "build-lab":
             log.info("Calling buildLab");
-            labpath = path.resolve(src);
-            if (validation(labpath)) {
-                buildLab(labpath);
-                log.info("BuildLab Complete");
-                if (args.deploy) {
-                    log.info("Calling deploy Lab");
-
-                    deployLab(labpath, release);
-                    log.info("Deploy Lab Complete");
-                }
-            }
+            await buildAndDeployLab(src, build_options, args.deploy ? release : null);
             break;
 
         case "deploy-lab":
-            release = "patch";
-            log.info("Calling deploy Lab");
-            labpath = path.resolve(src);
-            if (validation(labpath)) {
-                deployLab(src, release);
-                log.info("Deploy Lab Complete");
-                break;
-            }
+            deployBuiltLab(src, "patch");
+            break;
+
         case "build-and-deploy-lab":
             log.info("Calling buildLab");
-            labpath = path.resolve(src);
-            args.deploy = true;
-            if (validation(labpath)) {
-                buildLab(labpath);
-                log.info("BuildLab Complete");
-                if (args.deploy) {
-                    log.info("Calling deploy Lab");
-
-                    deployLab(labpath, release);
-                    log.info("Deploy Lab Complete");
-                }
-            }
+            await buildAndDeployLab(src, build_options, release);
             break;
-            
+
         case "help":
             help();
             break;
+
         default:
             log.error("Invalid Arguments");
+            console.log("Invalid Arguments");
             help();
+            process.exitCode = 1;
             break;
     }
 }
 
-main();
+main().catch(fail);
