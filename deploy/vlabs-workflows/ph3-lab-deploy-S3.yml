@@ -15,9 +15,9 @@ on:
         type: string
         default: virtual-labs/ph4-lab-mgmt
       tool_ref:
-        description: Branch or tag of the build tool
+        description: Branch or tag of the build tool; its default branch if empty
         type: string
-        default: master
+        default: ""
 
 permissions:
   contents: read
@@ -83,7 +83,7 @@ jobs:
         run: |
           # Some labs have an old build in their repository
           rm -rf build
-          git clone --depth=1 --branch "$TOOL_REF" "https://github.com/$TOOL_REPO" lab-build-tool
+          git clone --depth=1 ${TOOL_REF:+--branch "$TOOL_REF"} "https://github.com/$TOOL_REPO" lab-build-tool
           cd lab-build-tool
           npm ci
           node main.js buildLab --debug --env=production --src=../

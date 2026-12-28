@@ -103,19 +103,19 @@ lab's own files, which don't have versions in their paths:
 
 ### Trying it on one lab
 
-Every lab calls the workflow from the `main` branch, so a change there affects
-all labs at their next deploy. Try it on one lab first:
+Every lab calls `ph3-lab-deploy-S3.yml` from the `main` branch, so a change there
+affects all labs at their next deploy. `ph3-lab-deploy-S3-test.yml` has the same
+steps, but builds with ph4-lab-mgmt-test, and labs only use it if they ask for
+it. Try one lab first:
 
 1. Publish the assets.
-2. Push the new workflow to a branch of vlabs-workflows, such as `shared-assets`.
+2. Put `ph3-lab-deploy-S3-test.yml` on `main` in vlabs-workflows.
 3. On a branch of one lab, change `.github/workflows/main.yml`:
 
    ```yaml
    jobs:
      call-workflow-A:
-       uses: virtual-labs/vlabs-workflows/.github/workflows/ph3-lab-deploy-S3.yml@shared-assets
-       with:
-         tool_repo: virtual-labs/ph4-lab-mgmt-test
+       uses: virtual-labs/vlabs-workflows/.github/workflows/ph3-lab-deploy-S3-test.yml@main
        secrets: inherit
    ```
 
@@ -124,7 +124,7 @@ all labs at their next deploy. Try it on one lab first:
 
 ### Switching every lab
 
-1. Merge the workflow to `main` in vlabs-workflows. It also works with the
+1. Merge `ph3-lab-deploy-S3.yml` to `main` in vlabs-workflows. It also works with the
    previous version of this tool.
 2. Merge this tool to `master` in ph4-lab-mgmt.
 
